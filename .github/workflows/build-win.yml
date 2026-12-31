@@ -1,0 +1,54 @@
+name: Build and Release (Windows)
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Install MinGW-w64 toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++-mingw-w64-i686 zip
+
+      - name: Build Miami.asi
+        run: make win
+
+      - name: Verify binary imports and strings
+        run: |
+          IMPORTS=$(i686-w64-mingw32-objdump -p release/windows/Miami.asi | grep "DLL Name:" | awk '{print $3}')
+          echo "Imports: $IMPORTS"
+          test "$IMPORTS" = "KERNEL32.dll"
+          if strings release/windows/Miami.asi | grep -iE "/home/|mingw|gcc|runner"; then
+            echo "Found leaked strings in Miami.asi"
+            exit 1
+          fi
+
+      - name: Package release zip
+        run: zip -j "Hotline Miami.zip" release/windows/Miami.asi release/windows/Miami.ini release/README.txt
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Hotline-Miami-Windows
+          path: Hotline Miami.zip
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Hotline Miami.zip
+          generate_release_notes: true

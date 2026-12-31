@@ -1,0 +1,61 @@
+name: Build and Release (Linux)
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++-multilib binutils zip
+
+      - name: Build Miami.so
+        run: make linux
+
+      - name: Verify binary dependencies and strings
+        run: |
+          readelf -d release/linux/Miami.so | grep NEEDED
+          if readelf -d release/linux/Miami.so | grep -q TEXTREL; then
+            echo "Unexpected TEXTREL in Miami.so"
+            exit 1
+          fi
+          if readelf -d release/linux/Miami.so | grep NEEDED | grep -vE "libc\.so\.6|libdl\.so\.2"; then
+            echo "Unexpected NEEDED dependency in Miami.so"
+            exit 1
+          fi
+          objdump -T release/linux/Miami.so | grep GLIBC_ || true
+          if strings release/linux/Miami.so | grep -iE "/home/|gcc|runner"; then
+            echo "Found leaked strings in Miami.so"
+            exit 1
+          fi
+
+      - name: Package release zip
+        run: zip -j "Hotline Miami (Linux).zip" release/linux/Miami.so release/linux/Miami.ini release/README.txt
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Hotline-Miami-Linux
+          path: Hotline Miami (Linux).zip
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Hotline Miami (Linux).zip
+          generate_release_notes: true
